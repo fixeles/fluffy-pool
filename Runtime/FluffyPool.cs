@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using JetBrains.Lifetimes;
 using UnityEngine;
 using VContainer;
 using VContainer.Unity;
+using Lifetime = JetBrains.Lifetimes.Lifetime;
 
 namespace FPS.Pool
 {
@@ -76,7 +76,7 @@ namespace FPS.Pool
 
 		private static void ThrowIfLifetimeTerminated(Lifetime lifetime)
 		{
-			if (lifetime.IsTerminated)
+			if (lifetime.IsNotAlive)
 				throw new ArgumentException("Cannot get a poolable with an already terminated lifetime", nameof(lifetime));
 		}
 
