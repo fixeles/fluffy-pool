@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using JetBrains.Lifetimes;
 using UnityEngine;
 using VContainer;
 using VContainer.Unity;
@@ -29,8 +30,10 @@ namespace FPS.Pool
 			_resolver = resolver;
 		}
 
-		public T Get<T>() where T : Component
+		public T Get<T>(Lifetime lifetime) where T : Component
 		{
+			ThrowIfLifetimeTerminated(lifetime);
+
 			Type type = typeof(T);
 			if (!_inactivePoolablesByType.TryGetValue(type, out var pool))
 				throw new Exception($"FluffyPool: Pool with type {type} does not exist");
@@ -46,11 +49,14 @@ namespace FPS.Pool
 				poolable = CreateNew(type);
 
 			_activePoolablesByType.Add(poolable);
+			RegisterLifetime(poolable, lifetime);
 			return poolable as T;
 		}
 
-		public T Get<T>(string key) where T : Component
+		public T Get<T>(string key, Lifetime lifetime) where T : Component
 		{
+			ThrowIfLifetimeTerminated(lifetime);
+
 			if (!_inactivePoolablesByString.TryGetValue(key, out var pool))
 				throw new Exception($"FluffyPool: Pool with key \"{key}\" does not exist");
 
@@ -65,33 +71,40 @@ namespace FPS.Pool
 				poolable = CreateNew(key);
 
 			_activePoolablesByString.Add(poolable, key);
+			RegisterLifetime(poolable, lifetime);
 			if (poolable is T component)
 				return component;
 
 			throw new Exception($"FluffyPool: Poolable with key {key} is not {typeof(T)} ");
 		}
 
-		public void Return(Component poolable)
+		private static void ThrowIfLifetimeTerminated(Lifetime lifetime)
 		{
-			if (_activePoolablesByString.ContainsKey(poolable))
+			if (lifetime.IsTerminated)
+				throw new ArgumentException("Cannot get a poolable with an already terminated lifetime", nameof(lifetime));
+		}
+
+		private void RegisterLifetime(Component poolable, Lifetime lifetime)
+		{
+			lifetime.OnTermination(() => ReturnToPool(poolable));
+		}
+
+		private void ReturnToPool(Component poolable)
+		{
+			if (_activePoolablesByString.TryGetValue(poolable, out string key))
 			{
-				string key = _activePoolablesByString[poolable];
 				_inactivePoolablesByString[key].Add(poolable);
 				_activePoolablesByString.Remove(poolable);
 				poolable.transform.SetParent(_parentsByString[key]);
 				poolable.gameObject.SetActive(false);
 			}
-			else if (_activePoolablesByType.Contains(poolable))
+			else if (_activePoolablesByType.Remove(poolable))
 			{
 				Type type = poolable.GetType();
 				_inactivePoolablesByType[type].Add(poolable);
-				_activePoolablesByType.Remove(poolable);
 				poolable.transform.SetParent(_parentsByType[type]);
 				poolable.gameObject.SetActive(false);
 			}
-			else
-				Debug.LogWarning(
-					$"FluffyPool: Can't return \"{poolable.gameObject.name}\", because it hasn't been registered before");
 		}
 
 		public void Init(CancellationToken token)
